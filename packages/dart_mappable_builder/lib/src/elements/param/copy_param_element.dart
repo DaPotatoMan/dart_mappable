@@ -1,6 +1,7 @@
 import 'package:analyzer/dart/element/element.dart';
 import 'package:analyzer/dart/element/nullability_suffix.dart';
 import 'package:analyzer/dart/element/type.dart';
+import 'package:collection/collection.dart';
 import 'package:dart_mappable/dart_mappable.dart';
 
 import '../../mapper_group.dart';
@@ -35,8 +36,10 @@ class CopyParamElement {
         return classTarget;
       }
 
+      var type = _copyTypeOf(param.parameter.type);
+
       CopyParamElement makeCollectionConfig(int valueIndex, String name) {
-        var it = param.parameter.type as InterfaceType;
+        var it = type as InterfaceType;
         var itemType = it.typeArguments[valueIndex];
         var itemElement = itemType.element;
 
@@ -62,12 +65,12 @@ class CopyParamElement {
         );
       }
 
-      if (param.parameter.type.isDartCoreList) {
+      if (type.isDartCoreList) {
         yield makeCollectionConfig(0, 'List');
-      } else if (param.parameter.type.isDartCoreMap) {
+      } else if (type.isDartCoreMap) {
         yield makeCollectionConfig(1, 'Map');
       } else {
-        var classElement = param.parameter.type.element;
+        var classElement = type.element;
         var classConfig = resolveElement(classElement);
 
         if (classConfig != null) {
@@ -103,6 +106,9 @@ class CopyParamElement {
   late FormalParameterElement p = param.parameter;
   late PropertyInducingElement a = param.accessor!;
 
+  /// The type to generate copyWith for, see [_copyTypeOf].
+  late DartType type = _copyTypeOf(p.type);
+
   String fieldTypeParamsFor(DartType t) {
     if (t case InterfaceType t) {
       return t.typeArguments
@@ -115,17 +121,24 @@ class CopyParamElement {
     return '';
   }
 
-  String get fieldTypeParams => fieldTypeParamsFor(p.type);
+  String get fieldTypeParams => fieldTypeParamsFor(type);
 
-  String get invocationThen => '(v) => call(${param.superName}: v)';
+  String get invocationThen {
+    if (p.type.element is! ExtensionTypeElement) {
+      return '(v) => call(${param.superName}: v)';
+    }
+    // Cast the copied representation value back to the extension type.
+    var extensionType = parent.prefixedType(p.type, withNullability: false);
+    return '(v) => call(${param.superName}: v as $extensionType)';
+  }
 
   String get subTypeParam =>
       hasSubConfigs
-          ? ', ${parent.prefixedType(p.type, withNullability: false, resolveBounds: true, resolveBoundsDeep: false)}'
+          ? ', ${parent.prefixedType(type, withNullability: false, resolveBounds: true, resolveBoundsDeep: false)}'
           : '';
   String get superTypeParam =>
       hasSubConfigs || hasSuperElement
-          ? ', ${parent.prefixedType(p.type, withNullability: false)}'
+          ? ', ${parent.prefixedType(type, withNullability: false)}'
           : '';
 
   String get invocation {
@@ -153,7 +166,7 @@ class CollectionCopyParamElement extends CopyParamElement {
   final bool itemHasSuperElement;
   final int valueIndex;
 
-  late DartType itemType = (p.type as InterfaceType).typeArguments[valueIndex];
+  late DartType itemType = (type as InterfaceType).typeArguments[valueIndex];
   late bool itemTypeNullable = _isPossiblyNullable(itemType);
 
   static bool _isPossiblyNullable(DartType t) {
@@ -205,4 +218,20 @@ class CollectionCopyParamElement extends CopyParamElement {
     }
     return result;
   }
+}
+
+/// Returns the type to generate copyWith for.
+///
+/// For extension types that implement their representation type, e.g.
+/// `extension type Items(List<Item> v) implements List<Item>`, this is the
+/// implemented representation type (`List<Item>`). Otherwise returns [type].
+DartType _copyTypeOf(DartType type) {
+  if (type is! InterfaceType || type.element is! ExtensionTypeElement) {
+    return type;
+  }
+  var representation = type.extensionTypeErasure.element;
+  return type.allSupertypes.firstWhereOrNull(
+        (t) => t.element == representation,
+      ) ??
+      type;
 }

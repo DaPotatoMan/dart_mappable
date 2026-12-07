@@ -61,6 +61,105 @@ void main() {
       },
     );
 
+    test('generates copyWith helpers for extension types', () async {
+      await testMappable(
+        {
+          'model': '''
+            import 'package:dart_mappable/dart_mappable.dart';
+
+            part 'model.mapper.dart';
+
+            @MappableClass()
+            class NestedModel with NestedModelMappable {
+              const NestedModel(this.name);
+
+              final String name;
+            }
+
+            extension type const ModelList(List<NestedModel> value)
+                implements List<NestedModel> {}
+
+            extension type const ModelMap(Map<String, NestedModel> value)
+                implements Map<String, NestedModel> {}
+
+            extension type const GenericList<T>(List<T> value)
+                implements List<T> {}
+
+            extension type const OpaqueList(List<NestedModel> value) {}
+
+            extension type const ModelRef(NestedModel value)
+                implements NestedModel {}
+
+            @MappableClass()
+            class ParentModel with ParentModelMappable {
+              const ParentModel({
+                required this.models,
+                this.nullableModels,
+                required this.modelMap,
+                required this.genericModels,
+                required this.opaqueModels,
+                required this.ref,
+                this.nullableRef,
+              });
+
+              final ModelList models;
+              final ModelList? nullableModels;
+              final ModelMap modelMap;
+              final GenericList<NestedModel> genericModels;
+              final OpaqueList opaqueModels;
+              final ModelRef ref;
+              final ModelRef? nullableRef;
+            }
+          ''',
+        },
+        outputs: {
+          'model': decodedMatches(
+            predicate<String>((output) {
+              return output.contains(
+                    'ListCopyWith<\n'
+                    '    \$R,\n'
+                    '    NestedModel,\n'
+                    '    NestedModelCopyWith<\$R, NestedModel, NestedModel>\n'
+                    '  >\n'
+                    '  get models;',
+                  ) &&
+                  output.contains('(v) => call(models: v as ModelList)') &&
+                  output.contains(
+                    '  get nullableModels => \$value.nullableModels != null\n'
+                    '      ? ListCopyWith(\n'
+                    '          \$value.nullableModels!,\n'
+                    '          (v, t) => v.copyWith.\$chain(t),\n'
+                    '          (v) => call(nullableModels: v as ModelList),\n'
+                    '        )\n'
+                    '      : null;',
+                  ) &&
+                  output.contains(
+                    'MapCopyWith<\n'
+                    '    \$R,\n'
+                    '    String,\n'
+                    '    NestedModel,\n'
+                    '    NestedModelCopyWith<\$R, NestedModel, NestedModel>\n'
+                    '  >\n'
+                    '  get modelMap;',
+                  ) &&
+                  output.contains('(v) => call(modelMap: v as ModelMap)') &&
+                  output.contains(
+                    '(v) => call(genericModels: v as GenericList<NestedModel>)',
+                  ) &&
+                  !output.contains('get opaqueModels') &&
+                  output.contains(
+                    'NestedModelCopyWith<\$R, NestedModel, NestedModel> get ref;',
+                  ) &&
+                  output.contains(
+                    '\$value.ref.copyWith.\$chain((v) => call(ref: v as ModelRef))',
+                  ) &&
+                  output.contains('(v) => call(nullableRef: v as ModelRef)');
+            }),
+          ),
+        },
+      );
+    });
+
     test('generates correct mapper code', () async {
       await testMappable(
         {
